@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\Pemesanan;
+use App\Models\PemesananDetail;
+use App\Models\Menu;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
+
+class PemesananController extends Controller
+{
+
+    public function index()
+    {
+        $pemesanan = Pemesanan::with('detail.menu')->orderByDesc('created_at')->get();
+        return view('pemesanan.index', compact('pemesanan'));
+    }
+
+    public function store(Request $request)
+    {
+        // Validasi data jika diperlukan
+        $validated = $request->validate([
+            'nama_pemesan' => 'required|string',
+            'no_hp' => 'required|string',
+            'waktu_ambil' => 'required',
+            'metode_pembayaran' => 'required',
+            'gambar' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+        ]);
+
+        // Simpan data ke database (misal model Pemesanan)
+        $pemesanan = new \App\Models\Pemesanan($validated);
+
+        // Handle file upload jika ada
+        if ($request->hasFile('gambar')) {
+            $file = $request->file('gambar');
+            $filename = time() . '_' . $file->getClientOriginalName();
+            $file->move(public_path('uploads'), $filename);
+            $pemesanan->gambar = $filename;
+        }
+
+        $pemesanan->save();
+
+        return redirect()->route('pemesanan.index')->with('success', 'Pemesanan berhasil ditambahkan.');
+    }
+
+
+    public function edit($id)
+    {
+        $pemesanan = Pemesanan::with('detail.menu')->findOrFail($id);
+        return view('pemesanan.edit', compact('pemesanan'));
+    }
+
+    public function update(Request $request, $id)
+    {
+        $request->validate([
+            'status' => 'required|in:pending,diproses,siap,selesai,batal',
+            'status_pembayaran' => 'required|in:belum lunas,lunas',
+        ]);
+
+        $pemesanan = Pemesanan::findOrFail($id);
+        $pemesanan->update([
+            'status' => $request->status,
+            'status_pembayaran' => $request->status_pembayaran,
+        ]);
+
+        return redirect()->route('pemesanan.index')->with('success', 'Status pemesanan diperbarui.');
+    }
+
+    public function destroy($id)
+    {
+        $pemesanan = Pemesanan::findOrFail($id);
+        $pemesanan->delete();
+
+        return redirect()->route('pemesanan.index')->with('success', 'Pemesanan dihapus.');
+    }
+
+}

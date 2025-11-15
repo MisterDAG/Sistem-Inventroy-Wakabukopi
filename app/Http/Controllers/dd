@@ -1,0 +1,192 @@
+/**
+* Filter menus by category (AJAX endpoint)
+*/
+// public function filterByCategory(Request $request)
+// {
+// $categoryId = $request->input('kategori_id');
+
+// if ($categoryId === 'all') {
+// $menu = Menu::with('kategori')
+// ->where('tersedia', '>', 0)
+// ->get();
+// } else {
+// $menu = Menu::with('kategori')
+// ->where('kategori_id', $categoryId)
+// ->where('tersedia', '>', 0)
+// ->get();
+// }
+
+// return response()->json([
+// 'success' => true,
+// 'menu' => $menu
+// ]);
+// }
+
+/**
+* Search menus (AJAX endpoint)
+*/
+// public function search(Request $request)
+// {
+// $query = $request->input('query');
+
+// $menu = Menu::with('kategori')
+// ->where(function ($q) use ($query) {
+// $q->where('name', 'LIKE', "%{$query}%")
+// ->orWhere('deskripsi', 'LIKE', "%{$query}%");
+// })
+// ->where('tersedia', '>', 0)
+// ->get();
+
+// return response()->json([
+// 'success' => true,
+// 'menu' => $menu
+// ]);
+// }
+
+// public function index()
+// {
+// $pemesanan = Pemesanan::with('detail.menu')->latest()->get();
+// return view('pemesanan.index', compact('pemesanan'));
+// }
+
+// public function create()
+// {
+// $menu = Menu::where('tersedia', 1)->get();
+// return view('pemesanan.create', compact('menu'));
+// }
+
+// public function store(Request $request)
+// {
+// $request->validate([
+// 'nama_pemesan' => 'required|string|max:100',
+// 'no_hp' => 'nullable|string|max:15',
+// 'menu' => 'required|array|min:1',
+// 'menu.*.id' => 'required|exists:menu,id',
+// 'menu.*.jumlah' => 'required|integer|min:1',
+// 'waktu_ambil' => 'required|date_format:H:i',
+// 'metode_pembayaran' => 'required|in:qris,transfer,tunai',
+// 'gambar' => 'required|image|mimes:jpg,jpeg|max:2048',
+// ]);
+
+// DB::beginTransaction();
+
+// try {
+// $today = Carbon::today()->format('Y-m-d');
+// $waktu_ambil = $today . ' ' . $request->waktu_ambil;
+
+// $status_pembayaran = $request->metode_pembayaran === 'tunai' ? 'lunas' : 'belum lunas';
+
+// $pemesanan = Pemesanan::create([
+// 'nama_pemesan' => $request->nama_pemesan,
+// 'no_hp' => $request->no_hp,
+// 'waktu_ambil' => $waktu_ambil,
+// 'total_harga' => 0,
+// 'status' => 'pending',
+// 'metode_pembayaran' => $request->metode_pembayaran,
+// 'status_pembayaran' => $status_pembayaran,
+// ]);
+
+// if ($request->hasFile('gambar')) {
+// $gambarPath = $request->file('gambar')->store('bukti_pembayaran', 'public');
+// $pemesanan->update(['bukti_pembayaran' => $gambarPath]);
+// }
+
+// $menuIds = collect($request->menu)->pluck('id');
+// $menus = Menu::with('kategori')->whereIn('id', $menuIds)->get()->keyBy('id');
+
+// $totalHarga = 0;
+
+// foreach ($request->menu as $item) {
+// $menu = $menus[$item['id']];
+
+// if ($menu->batasan_pemesanan && $item['jumlah'] > $menu->batasan_pemesanan) {
+// return back()->with('error', 'Maksimal pemesanan untuk ' . $menu->nama_menu . ' adalah ' . $menu->batasan_pemesanan);
+// }
+
+// if ($menu->batasan_pemesanan && $menu->kategori->nama === 'makanan') {
+// $pesananAktif = PemesananDetail::whereHas('pemesanan', function ($q) use ($today) {
+// $q->whereDate('created_at', $today)->where('status', '!=', 'selesai');
+// })->where('menu_id', $menu->id)->exists();
+
+// if ($pesananAktif) {
+// return back()->with('error', $menu->nama_menu . ' sedang dimasak. Silakan pilih menu lain.');
+// }
+// }
+
+// $subtotal = $menu->harga * $item['jumlah'];
+// PemesananDetail::create([
+// 'pemesanan_id' => $pemesanan->id,
+// 'menu_id' => $menu->id,
+// 'jumlah' => $item['jumlah'],
+// 'harga' => $subtotal,
+// 'status' => 'pending',
+// ]);
+
+// $totalHarga += $subtotal;
+// }
+
+// $pemesanan->update(['total_harga' => $totalHarga]);
+
+// DB::commit();
+
+// return redirect()->route('pemesanan.show', $pemesanan->id)
+// ->with('success', 'Pemesanan berhasil dibuat.');
+
+// } catch (\Exception $e) {
+// DB::rollBack();
+// return back()->with('error', 'Terjadi kesalahan: ' . $e->getMessage())->withInput();
+// }
+// }
+
+// public function show($id)
+// {
+// $pemesanan = Pemesanan::with('detail.menu')->findOrFail($id);
+// return view('pemesanan.show', compact('pemesanan'));
+// }
+
+
+
+
+
+
+
+
+
+
+
+<!-- <script>
+    document.querySelectorAll('.status-masak-dropdown').forEach((select) => {
+    select.addEventListener('change', async function () {
+        const id = this.getAttribute('data-id');
+        const status = this.value;
+
+        try {
+            const response = await fetch(`/pemesanan/${id}/status-masak`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json' // Minta response JSON
+                },
+                body: JSON.stringify({ status_masak: status })
+            });
+
+            // Handle non-JSON response (misal: error 419/500)
+            if (!response.ok) {
+                const errorText = await response.text();
+                throw new Error(`Server error: ${response.status} - ${errorText}`);
+            }
+
+            const data = await response.json();
+            if (data.success) {
+                alert('Status berhasil diubah!');
+            } else {
+                alert(`Error: ${data.message}`);
+            }
+        } catch (error) {
+            console.error('Fetch error:', error);
+            alert('Terjadi kesalahan. Cek console atau coba lagi.');
+        }
+    });
+});
+</script> -->

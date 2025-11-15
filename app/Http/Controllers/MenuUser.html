@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\Menu;
+use App\Models\Kategori;
+use App\Models\Pemesanan;
+use App\Models\Cart;
+use App\Models\CartItem;
+use Illuminate\Support\Facades\Storage;
+
+class MenuUserController extends Controller
+{
+    /**
+     * Menampilkan halaman menu untuk user dengan filter
+     */
+    public function index(Request $request)
+    {
+        $kategori = Kategori::all();
+        $kategoriId = $request->get('kategori');
+        $search = $request->get('search');
+
+        $menu = Menu::with('kategori')
+            ->where('tersedia', '>', 0)
+            ->when($kategoriId && $kategoriId !== 'all', function ($query) use ($kategoriId) {
+                $query->where('kategori_id', $kategoriId);
+            })
+            ->when($search, function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('nama', 'like', "%{$search}%")
+                        ->orWhere('deskripsi', 'like', "%{$search}%");
+                });
+            })
+            ->orderBy('nama')
+            ->get();
+
+        return view('menuser.index', compact('kategori', 'menu', 'kategoriId', 'search'));
+    }
+
+    /**
+     * Tambahkan menu ke keranjang berdasarkan session
+     */
+    public function addToCart(Request $request)
+    {
+        $request->validate([
+            'menu_id' => 'required|exists:menus,id',
+            'jumlah' => 'required|integer|min:1',
+        ]);
+
+        $cart = Cart::firstOrCreate([
+            'session_id' => session()->getId()
+        ]);
+
+        $item = $cart->items()->where('menu_id', $request->menu_id)->first();
+
+        if ($item) {
+            $item->jumlah += $request->jumlah;
+            $item->save();
+        } else {
+            $cart->items()->create([
+                'menu_id' => $request->menu_id,
+                'jumlah' => $request->jumlah,
+            ]);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Menu berhasil ditambahkan ke keranjang.']);
+    }
+
+    /**
+     * Menampilkan isi keranjang user
+     */
+    public function viewCart()
+    {
+        $cart = Cart::with('items.menu')
+            ->where('session_id', session()->getId())
+            ->first();
+
+        return view('menuser.cart', compact('cart'));
+    }
+
+    /**
+     * Hapus item dari keranjang
+     */
+    public function removeCartItem($id)
+    {
+        $item = CartItem::findOrFail($id);
+
+        if ($item->cart->session_id !== session()->getId()) {
+            abort(403);
+        }
+
+        $item->delete();
+
+        return redirect()->back()->with('success', 'Item berhasil dihapus dari keranjang.');
+    }
+
+    /**
+     * Kosongkan keranjang
+     */
+    public function clearCart()
+    {
+        $cart = Cart::where('session_id', session()->getId())->first();
+
+        if ($cart) {
+            $cart->items()->delete();
+            $cart->delete();
+        }
+
+        return redirect()->back()->with('success', 'Keranjang berhasil dikosongkan.');
+    }
+}
